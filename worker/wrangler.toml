@@ -1,0 +1,6 @@
+name = "solguard-cg-proxy"
+main = "src/index.js"
+compatibility_date = "2026-12-09"
+
+[vars]
+CG_PLAN = "pro"

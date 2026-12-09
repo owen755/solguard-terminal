@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-app: #060709;
+  --bg-header: #0a0c10;
+  --bg-panel: #0b0d11;
+  --bg-toolbar: #0e1117;
+  --bg-well: #060709;
+  --bg-hover: #11151d;
+  --bg-chip: #131722;
+  --bg-chip-hover: #1c2232;
+  --border-main: #1a1e26;
+  --border-subtle: #141820;
+  --border-strong: #283044;
+  --text-primary: #ffffff;
+  --text-body: #e6e9ef;
+  --text-muted: #8b95a5;
+  --text-dim: #687385;
+  --accent-green: #00e599;
+  --accent-green-fg: #060709;
+  --accent-red: #ff3b5c;
+  --accent-red-soft: #ff6b84;
+  --accent-amber: #f5a623;
+  --accent-amber-soft: #f7b94b;
+  --accent-purple: #9945ff;
+  --accent-blue: #4f8bff;
+  --tint-green: rgba(0, 229, 153, 0.1);
+  --tint-red: rgba(255, 59, 92, 0.1);
+  --tint-amber: rgba(245, 166, 35, 0.1);
+  --row-selected: rgba(0, 229, 153, 0.07);
+  --scroll-track: #060709;
+  --scroll-thumb: #1f2430;
+}
+
+[data-theme="light"] {
+  --bg-app: #f2f4f8;
+  --bg-header: #ffffff;
+  --bg-panel: #ffffff;
+  --bg-toolbar: #f8fafc;
+  --bg-well: #f6f8fb;
+  --bg-hover: #eef2f7;
+  --bg-chip: #eef2f7;
+  --bg-chip-hover: #e2e8f0;
+  --border-main: #d8dee9;
+  --border-subtle: #e6ebf2;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-body: #1e293b;
+  --text-muted: #475569;
+  --text-dim: #64748b;
+  --accent-green: #00875a;
+  --accent-green-fg: #ffffff;
+  --accent-red: #cf223e;
+  --accent-red-soft: #b91c38;
+  --accent-amber: #b86b08;
+  --accent-amber-soft: #9a5805;
+  --accent-purple: #7c3aed;
+  --accent-blue: #2563eb;
+  --tint-green: rgba(0, 135, 90, 0.1);
+  --tint-red: rgba(207, 34, 62, 0.09);
+  --tint-amber: rgba(184, 107, 8, 0.1);
+  --row-selected: rgba(0, 135, 90, 0.08);
+  --scroll-track: #f2f4f8;
+  --scroll-thumb: #cbd5e1;
+}
+
+@layer base {
+  body {
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--bg-app);
+    color: var(--text-body);
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--scroll-track);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 2px;
+}
