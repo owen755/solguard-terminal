@@ -24,7 +24,7 @@ export default {
 
     const url = new URL(request.url);
 
-    // 1. Solana Mainnet RPC Relay (Wallet balances + Mint/Freeze authority audit)
+    // 1. Solana Mainnet RPC Relay
     if (url.pathname === "/solana-rpc" && request.method === "POST") {
       try {
         const payload = await request.json();
@@ -37,7 +37,10 @@ export default {
         const rpcEndpoint = env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
         const rpcRes = await fetch(rpcEndpoint, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": "SolGuard-Terminal/1.0",
+          },
           body: JSON.stringify(payload),
         });
         const rpcData = await rpcRes.text();
@@ -53,15 +56,18 @@ export default {
       }
     }
 
-    // 2. Jupiter Swap V1 Quote Relay (Aggregated price impact & DEX route hops)
+    // 2. Jupiter Swap V1 Quote Relay
     if (url.pathname === "/jup/quote" && request.method === "GET") {
       try {
         const jupBase = env.JUP_API_KEY
           ? "https://api.jup.ag/swap/v1/quote"
           : "https://lite-api.jup.ag/swap/v1/quote";
         const jupUrl = `${jupBase}${url.search}`;
-        const headers = { Accept: "application/json" };
-        if (env.JUP_API_KEY) headers["x-api-key"] = env.JUP_API_KEY;
+        const headers = {
+          Accept: "application/json",
+          "User-Agent": "SolGuard-Terminal/1.0",
+        };
+        if (env.JUP_API_KEY) headers["x-api-key"] = env.JUP_API_KEY.trim();
 
         const jupRes = await fetch(jupUrl, { headers });
         const jupText = await jupRes.text();
@@ -77,64 +83,82 @@ export default {
       }
     }
 
-    // 3. Grounded AI Risk Copilot (Groq Llama 3.3 70B + deterministic zero-key fallback)
+    // 3. Grounded AI Risk Copilot (OpenAI GPT-OSS 120B + GPT-OSS 20B on Groq)
     if (url.pathname === "/ai-copilot" && request.method === "POST") {
       try {
         const body = await request.json();
         const question = String(body?.question || "Audit the selected Solana pool.").slice(0, 500);
         const context = body?.context || {};
+        const groqKey = String(env.GROQ_API_KEY || "").trim();
 
-        if (!env.GROQ_API_KEY) {
+        if (!groqKey) {
           const fallback = buildDeterministicBrief(question, context);
           return new Response(
-            JSON.stringify({ answer: fallback, engine: "SolGuard Deterministic Quant Engine" }),
+            JSON.stringify({ answer: fallback, engine: "SolGuard Quant Engine (No GROQ_API_KEY)" }),
             { headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
         }
 
         const systemPrompt = [
-          "You are SolGuard AI, an institutional Solana DEX liquidity and execution risk analyst.",
-          "STRICT GROUNDING RULE: Rely ONLY on the exact live telemetry JSON provided by the user (CoinGecko On-Chain API, Solana Mainnet RPC Mint/Freeze authorities, and Jupiter Swap V1 quotes).",
+          "You are SolGuard AI, an institutional Solana DEX liquidity and execution risk analyst built into SolGuard Terminal.",
+          "If the user sends a casual greeting or asks what you can do, reply briefly in character and mention the currently selected pool from the telemetry JSON.",
+          "For pool audits, comparisons, or trading questions: rely ONLY on the exact live telemetry JSON provided (CoinGecko On-Chain API, Solana Mainnet RPC Mint/Freeze authorities, and Jupiter Swap V1 quotes).",
           "NEVER invent prices, TVL, percentages, or token addresses not present in the JSON.",
-          "Structure your answer concisely with: 1) Execution Verdict (SAFE / CAUTION / AVOID), 2) Liquidity & Slippage Check, 3) Contract Authority Status, and 4) Recommended Entry Size.",
+          "When auditing a pool, organize concisely into: Verdict (SAFE / CAUTION / AVOID), Liquidity & Slippage, Contract Authorities, and Recommended Entry Size.",
           "Keep responses under 160 words in crisp terminal style.",
         ].join(" ");
 
-        const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${env.GROQ_API_KEY}`,
-          },
-          body: JSON.stringify({
-            model: "llama-3.3-70b-versatile",
-            temperature: 0.15,
-            max_tokens: 320,
-            messages: [
-              { role: "system", content: systemPrompt },
-              {
-                role: "user",
-                content: `USER QUERY: ${question}\n\nLIVE TELEMETRY JSON:\n${JSON.stringify(context)}`,
-              },
-            ],
-          }),
-        });
+        const models = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+        let lastError = "Unknown Groq error";
 
-        if (!groqRes.ok) {
-          const fallback = buildDeterministicBrief(question, context);
-          return new Response(
-            JSON.stringify({ answer: fallback, engine: "SolGuard Quant Fallback" }),
-            { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-          );
+        for (const modelName of models) {
+          const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "User-Agent": "SolGuard-Terminal/1.0",
+              Authorization: `Bearer ${groqKey}`,
+            },
+            body: JSON.stringify({
+              model: modelName,
+              temperature: 0.2,
+              max_completion_tokens: 1024,
+              reasoning_effort: "low",
+              messages: [
+                { role: "system", content: systemPrompt },
+                {
+                  role: "user",
+                  content: `USER QUERY: ${question}\n\nLIVE TELEMETRY JSON:\n${JSON.stringify(context)}`,
+                },
+              ],
+            }),
+          });
+
+          if (groqRes.ok) {
+            const groqJson = await groqRes.json();
+            const answer = groqJson?.choices?.[0]?.message?.content?.trim();
+            if (answer) {
+              return new Response(
+                JSON.stringify({ answer, engine: `Groq ${modelName} (Grounded)` }),
+                { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+              );
+            }
+          } else {
+            const errBody = await groqRes.text();
+            let errDetail = errBody.slice(0, 120);
+            try {
+              const parsed = JSON.parse(errBody);
+              if (parsed?.error?.message) errDetail = parsed.error.message;
+            } catch {
+              // Keep raw snippet
+            }
+            lastError = `HTTP ${groqRes.status}: ${errDetail}`;
+          }
         }
 
-        const groqJson = await groqRes.json();
-        const answer =
-          groqJson?.choices?.[0]?.message?.content?.trim() ||
-          buildDeterministicBrief(question, context);
-
+        const fallback = buildDeterministicBrief(question, context);
         return new Response(
-          JSON.stringify({ answer, engine: "Groq Llama-3.3-70B (Grounded)" }),
+          JSON.stringify({ answer: fallback, engine: `Quant Fallback (${lastError})` }),
           { headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       } catch (err) {
@@ -177,7 +201,8 @@ export default {
       const upstream = await fetch(targetUrl, {
         headers: {
           Accept: "application/json",
-          [headerName]: env.CG_API_KEY || "",
+          "User-Agent": "SolGuard-Terminal/1.0",
+          [headerName]: String(env.CG_API_KEY || "").trim(),
         },
       });
 
