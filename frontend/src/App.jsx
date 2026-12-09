@@ -4,20 +4,32 @@ import {
   AlertTriangle,
   ArrowUpRight,
   BarChart2,
+  Bot,
   Check,
   CheckCircle2,
+  ClipboardCheck,
   Copy,
+  ExternalLink,
   Filter,
+  Lock,
   Moon,
   RefreshCw,
+  Route,
   Search,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
+  Star,
   Sun,
   Terminal,
+  Unlock,
   Wallet,
 } from "lucide-react";
 import {
+  analyzeMintSecurity,
   analyzePoolRisk,
+  buildTradeBrief,
   calculatePositionSize,
   formatCompactUsd,
   normalizePool,
@@ -25,6 +37,7 @@ import {
 
 const API_BASE = import.meta.env.VITE_API_BASE || "/api";
 const DEMO_WALLET = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+const SOL_MINT = "So11111111111111111111111111111111111111112";
 
 function LivePoolChart({ pool, theme }) {
   const [timeframe, setTimeframe] = useState("1h");
@@ -51,7 +64,6 @@ function LivePoolChart({ pool, theme }) {
         if (!res.ok) throw new Error("OHLCV unavailable");
         const json = await res.json();
         const rawList = json?.data?.attributes?.ohlcv_list || [];
-        // CoinGecko returns newest first -> reverse to plot chronologically
         const parsed = rawList
           .slice()
           .reverse()
@@ -84,11 +96,11 @@ function LivePoolChart({ pool, theme }) {
   const axisFill = isLight ? "#64748B" : "#5B6475";
 
   const width = 420;
-  const height = 148;
+  const height = 136;
   const padL = 8;
   const padR = 54;
   const padT = 10;
-  const volH = 26;
+  const volH = 24;
   const priceH = height - padT - volH - 16;
   const plotW = width - padL - padR;
 
@@ -129,16 +141,15 @@ function LivePoolChart({ pool, theme }) {
 
   return (
     <div className="bg-[var(--bg-well)] border border-[var(--border-main)] rounded p-2.5 mb-2.5">
-      {/* Chart Header + Timeframe Buttons */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-[var(--text-muted)]">
             <BarChart2 className="w-3 h-3 text-[var(--accent-green)]" />
-            LIVE PRICE & VOLUME
+            LIVE OHLCV & VOLUME
           </span>
           {stats && (
             <span
-              className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded ${
+              className={`text-[10px] font-mono font-bold px-1.5 rounded ${
                 stats.isUp ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"
               }`}
             >
@@ -166,7 +177,6 @@ function LivePoolChart({ pool, theme }) {
         </div>
       </div>
 
-      {/* Hover / Active Candle Readout */}
       {activeCandle && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-[var(--text-muted)] mb-1">
           <span>
@@ -181,19 +191,18 @@ function LivePoolChart({ pool, theme }) {
         </div>
       )}
 
-      {/* SVG Price Line + Volume Bars */}
       {chartLoading ? (
-        <div className="h-32 flex items-center justify-center text-[11px] font-mono text-[var(--text-dim)]">
+        <div className="h-28 flex items-center justify-center text-[11px] font-mono text-[var(--text-dim)]">
           LOADING COINGECKO OHLCV CANDLES...
         </div>
       ) : candles.length < 2 || !stats ? (
-        <div className="h-32 flex items-center justify-center text-[11px] font-mono text-[var(--text-dim)]">
+        <div className="h-28 flex items-center justify-center text-[11px] font-mono text-[var(--text-dim)]">
           NO RECENT OHLCV CANDLES FOR THIS POOL.
         </div>
       ) : (
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          className="w-full h-36 select-none touch-none cursor-crosshair"
+          className="w-full h-32 select-none touch-none cursor-crosshair"
           onMouseMove={handlePointerMove}
           onTouchMove={handlePointerMove}
           onMouseLeave={() => setHoverIdx(null)}
@@ -205,7 +214,6 @@ function LivePoolChart({ pool, theme }) {
             </linearGradient>
           </defs>
 
-          {/* Price Grid + Right Y-Axis Labels */}
           {[0, 0.5, 1].map((frac, i) => {
             const y = padT + priceH * frac;
             const range = Math.max(stats.maxP - stats.minP, stats.minP * 0.01 || 1e-9);
@@ -236,7 +244,6 @@ function LivePoolChart({ pool, theme }) {
                 <path d={areaPath} fill="url(#solguardPriceGrad)" />
                 <path d={pathPoints.join(" ")} fill="none" stroke={lineColor} strokeWidth="1.8" />
 
-                {/* Volume Histogram Bars at Bottom */}
                 {candles.map((c, i) => {
                   const h = Math.max(1.5, (c.vol / stats.maxV) * volH);
                   const x = toX(i) - barW / 2;
@@ -255,7 +262,6 @@ function LivePoolChart({ pool, theme }) {
                   );
                 })}
 
-                {/* Active Hover Crosshair */}
                 {hoverIdx !== null && candles[hoverIdx] && (
                   <g>
                     <line
@@ -280,27 +286,17 @@ function LivePoolChart({ pool, theme }) {
           })()}
         </svg>
       )}
-
-      {/* Plain-English Liquidity vs Volume Guide */}
-      <div className="pt-1.5 mt-1 border-t border-[var(--border-subtle)] flex items-center justify-between text-[10px] font-mono">
-        <span className="text-[var(--text-dim)]">
-          LIQUIDITY DEPTH: <strong className="text-[var(--text-primary)]">{formatCompactUsd(pool.reserveUsd)}</strong>
-        </span>
-        <span className="text-[var(--text-dim)]">
-          24H VOL: <strong className="text-[var(--text-primary)]">{formatCompactUsd(pool.volume24h)}</strong>
-        </span>
-      </div>
     </div>
   );
 }
 
 function SlippageCurve({ poolReserveUsd, riskBasedUsd, recommendedUsd, maxImpactPct, theme }) {
   const width = 380;
-  const height = 104;
+  const height = 98;
   const padL = 34;
   const padR = 12;
   const padT = 10;
-  const padB = 20;
+  const padB = 18;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
@@ -403,10 +399,10 @@ function SlippageCurve({ poolReserveUsd, riskBasedUsd, recommendedUsd, maxImpact
           SAFE ${Math.round(recommendedUsd)}
         </text>
 
-        <text x={padL} y={height - 4} fill={axisFill} className="text-[9px] font-mono">
+        <text x={padL} y={height - 3} fill={axisFill} className="text-[9px] font-mono">
           $0
         </text>
-        <text x={width - padR} y={height - 4} textAnchor="end" fill={axisFill} className="text-[9px] font-mono">
+        <text x={width - padR} y={height - 3} textAnchor="end" fill={axisFill} className="text-[9px] font-mono">
           {formatCompactUsd(maxTradeX)}
         </text>
       </svg>
@@ -420,17 +416,33 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [hideThinPools, setHideThinPools] = useState(false);
   const [pools, setPools] = useState([]);
+  const [pinnedPools, setPinnedPools] = useState([]);
   const [selectedPool, setSelectedPool] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [solTicker, setSolTicker] = useState({ price: null, change24h: null });
   const [copiedMint, setCopiedMint] = useState("");
+  const [copiedBrief, setCopiedBrief] = useState(false);
+
+  // On-Chain SPL Mint & Freeze Authority State
+  const [mintSecurity, setMintSecurity] = useState(null);
+  const [mintLoading, setMintLoading] = useState(false);
+
+  // Live Jupiter Quote State
+  const [jupQuote, setJupQuote] = useState(null);
+  const [jupLoading, setJupLoading] = useState(false);
 
   // Position Size Calculator State
   const [accountUsd, setAccountUsd] = useState(1000);
   const [riskPct, setRiskPct] = useState(2);
   const [stopLossPct, setStopLossPct] = useState(12);
   const [maxPoolImpactPct, setMaxPoolImpactPct] = useState(1);
+
+  // Grounded AI Risk Copilot State
+  const [aiQuery, setAiQuery] = useState("");
+  const [aiResponse, setAiResponse] = useState("");
+  const [aiEngine, setAiEngine] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
 
   // Solana Wallet Inspector State
   const [walletAddress, setWalletAddress] = useState("");
@@ -472,7 +484,7 @@ export default function App() {
         });
       }
     } catch {
-      // Non-blocking reference ticker
+      // Non-blocking
     }
   }
 
@@ -504,10 +516,45 @@ export default function App() {
     fetchPools(feedType, "");
   }, [feedType]);
 
-  const visiblePools = useMemo(() => {
-    if (!hideThinPools) return pools;
-    return pools.filter((p) => p.reserveUsd >= 15000);
-  }, [pools, hideThinPools]);
+  // Fetch On-Chain Mint & Freeze Authority whenever selectedPool changes
+  useEffect(() => {
+    const mintAddr = selectedPool?.baseAddress;
+    if (!mintAddr || mintAddr === SOL_MINT) {
+      setMintSecurity(null);
+      return;
+    }
+    let cancelled = false;
+
+    async function checkMintAuthorities() {
+      setMintLoading(true);
+      setMintSecurity(null);
+      try {
+        const res = await fetch(`${API_BASE}/solana-rpc`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 10,
+            method: "getAccountInfo",
+            params: [mintAddr, { encoding: "jsonParsed" }],
+          }),
+        });
+        const json = await res.json();
+        if (!cancelled) {
+          setMintSecurity(analyzeMintSecurity(json?.result));
+        }
+      } catch {
+        if (!cancelled) setMintSecurity(null);
+      } finally {
+        if (!cancelled) setMintLoading(false);
+      }
+    }
+
+    checkMintAuthorities();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedPool?.baseAddress]);
 
   const positionCalc = useMemo(
     () =>
@@ -521,16 +568,150 @@ export default function App() {
     [accountUsd, riskPct, stopLossPct, maxPoolImpactPct, selectedPool]
   );
 
+  // Fetch Live Jupiter Aggregated Quote for the Recommended Entry Size
+  useEffect(() => {
+    const outputMint = selectedPool?.baseAddress;
+    const solUsd = Number(solTicker.price || 150);
+    const entryUsd = Number(positionCalc.recommendedUsd || 0);
+
+    if (!outputMint || outputMint === SOL_MINT || entryUsd < 1) {
+      setJupQuote(null);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setJupLoading(true);
+      try {
+        const lamports = Math.max(100000, Math.round((entryUsd / solUsd) * 1e9));
+        const res = await fetch(
+          `${API_BASE}/jup/quote?inputMint=${SOL_MINT}&outputMint=${encodeURIComponent(outputMint)}&amount=${lamports}&slippageBps=100`
+        );
+        if (!res.ok) throw new Error("No Jupiter route");
+        const data = await res.json();
+        if (!cancelled && data?.outAmount) {
+          const routeLabels = Array.from(
+            new Set(
+              (data.routePlan || [])
+                .map((step) => step?.swapInfo?.label)
+                .filter(Boolean)
+            )
+          );
+          setJupQuote({
+            priceImpactPct: Math.abs(parseFloat(data.priceImpactPct || "0")),
+            routeLabels: routeLabels.length ? routeLabels : ["Jupiter Direct"],
+            hops: (data.routePlan || []).length || 1,
+          });
+        } else if (!cancelled) {
+          setJupQuote(null);
+        }
+      } catch {
+        if (!cancelled) setJupQuote(null);
+      } finally {
+        if (!cancelled) setJupLoading(false);
+      }
+    }, 450);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [selectedPool?.baseAddress, positionCalc.recommendedUsd, solTicker.price]);
+
   const selectedRisk = useMemo(() => {
     if (!selectedPool) return null;
-    return analyzePoolRisk(selectedPool, Math.max(50, Math.round(positionCalc.riskBasedPositionUsd)));
-  }, [selectedPool, positionCalc.riskBasedPositionUsd]);
+    return analyzePoolRisk(
+      selectedPool,
+      Math.max(50, Math.round(positionCalc.riskBasedPositionUsd)),
+      mintSecurity
+    );
+  }, [selectedPool, positionCalc.riskBasedPositionUsd, mintSecurity]);
+
+  const visiblePools = useMemo(() => {
+    if (!hideThinPools) return pools;
+    return pools.filter((p) => p.reserveUsd >= 15000);
+  }, [pools, hideThinPools]);
+
+  function togglePinPool(e, pool) {
+    e.stopPropagation();
+    setPinnedPools((prev) => {
+      const exists = prev.some((p) => p.id === pool.id);
+      if (exists) return prev.filter((p) => p.id !== pool.id);
+      return [pool, ...prev].slice(0, 3);
+    });
+  }
 
   function copyAddress(addr) {
     if (!addr) return;
     navigator.clipboard.writeText(addr);
     setCopiedMint(addr);
     setTimeout(() => setCopiedMint(""), 1500);
+  }
+
+  function copyPreTradeBrief() {
+    const brief = buildTradeBrief({
+      pool: selectedPool,
+      risk: selectedRisk,
+      calc: positionCalc,
+      mintSecurity,
+      jupQuote,
+      stopLossPct,
+    });
+    if (!brief) return;
+    navigator.clipboard.writeText(brief);
+    setCopiedBrief(true);
+    setTimeout(() => setCopiedBrief(false), 1800);
+  }
+
+  async function askAiCopilot(customPrompt = aiQuery) {
+    const promptText = customPrompt.trim() || "Audit the selected pool and advise on entry size.";
+    setAiQuery(promptText);
+    setAiLoading(true);
+
+    try {
+      const payload = {
+        question: promptText,
+        context: {
+          selectedPool: selectedPool
+            ? {
+                name: selectedPool.name,
+                dex: selectedPool.dexName,
+                mint: selectedPool.baseAddress,
+                priceUsd: selectedPool.priceUsd,
+                reserveUsd: selectedPool.reserveUsd,
+                volume24h: selectedPool.volume24h,
+                buyRatio1h: selectedRisk ? Math.round(selectedRisk.buyRatio1h) : 50,
+                riskScore: selectedRisk?.score,
+                riskTier: selectedRisk?.tier?.label,
+                recommendedEntryUsd: positionCalc.recommendedUsd,
+                estSlippagePct: positionCalc.expectedSlippagePct,
+                jupiterImpactPct: jupQuote ? jupQuote.priceImpactPct : null,
+                mintSecurity,
+              }
+            : null,
+          topCandidates: visiblePools.slice(0, 6).map((p) => ({
+            name: p.name,
+            dex: p.dexName,
+            reserveUsd: p.reserveUsd,
+            volume24h: p.volume24h,
+            riskScore: analyzePoolRisk(p, 250).score,
+          })),
+        },
+      };
+
+      const res = await fetch(`${API_BASE}/ai-copilot`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      setAiResponse(json.answer || json.error || "No response from AI Copilot.");
+      setAiEngine(json.engine || "SolGuard AI");
+    } catch (err) {
+      setAiResponse(`Copilot unavailable: ${err.message}`);
+    } finally {
+      setAiLoading(false);
+    }
   }
 
   async function connectBrowserWallet() {
@@ -541,7 +722,9 @@ export default function App() {
       window?.braveSolana ||
       window?.solana;
     if (!provider) {
-      setWalletError("No Solana extension detected in Brave — paste any public Solana address below or click [LOAD SAMPLE WALLET].");
+      setWalletError(
+        "No Solana extension detected in Brave — paste any public Solana address below or click [LOAD SAMPLE WALLET]."
+      );
       setTimeout(() => walletInputRef.current?.focus(), 350);
       return;
     }
@@ -603,8 +786,7 @@ export default function App() {
         .filter((t) => t.mint && t.amount > 0)
         .slice(0, 20);
 
-      const solMint = "So11111111111111111111111111111111111111112";
-      const allMints = Array.from(new Set([solMint, ...nonZeroTokens.map((t) => t.mint)]));
+      const allMints = Array.from(new Set([SOL_MINT, ...nonZeroTokens.map((t) => t.mint)]));
 
       const cgRes = await fetch(
         `${API_BASE}/cg/onchain/networks/solana/tokens/multi/${encodeURIComponent(allMints.join(","))}`
@@ -616,7 +798,7 @@ export default function App() {
         if (a.address) tokenMap[a.address] = a;
       });
 
-      const solPrice = parseFloat(tokenMap[solMint]?.price_usd || solTicker.price || "0");
+      const solPrice = parseFloat(tokenMap[SOL_MINT]?.price_usd || solTicker.price || "0");
       const solUsd = solBalance * solPrice;
 
       const holdings = nonZeroTokens
@@ -699,7 +881,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Accessible Light / Dark Theme Toggle */}
             <button
               type="button"
               onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
@@ -709,12 +890,12 @@ export default function App() {
               {theme === "dark" ? (
                 <>
                   <Sun className="w-3.5 h-3.5 text-[var(--accent-amber)]" />
-                  <span>DAYLIGHT</span>
+                  <span className="hidden sm:inline">DAYLIGHT</span>
                 </>
               ) : (
                 <>
                   <Moon className="w-3.5 h-3.5 text-[var(--accent-purple)]" />
-                  <span>OBSIDIAN</span>
+                  <span className="hidden sm:inline">OBSIDIAN</span>
                 </>
               )}
             </button>
@@ -733,8 +914,59 @@ export default function App() {
 
       {/* Main Workstation Grid */}
       <main className="max-w-[1440px] w-full mx-auto px-3 sm:px-5 py-3.5 grid grid-cols-1 lg:grid-cols-12 gap-3.5 flex-1">
-        {/* Left 7 Columns: High-Density Solana DEX Scanner */}
+        {/* Left 7 Columns: Pinned Watchlist + Solana DEX Scanner */}
         <section className="lg:col-span-7 bg-[var(--bg-panel)] border border-[var(--border-main)] rounded-md flex flex-col overflow-hidden">
+          {/* Pinned Watchlist Comparison Strip (up to 3 pools) */}
+          {pinnedPools.length > 0 && (
+            <div className="px-3 py-2 bg-[var(--bg-well)] border-b border-[var(--border-main)]">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-dim)] mb-1.5 flex items-center justify-between">
+                <span>PINNED WATCHLIST ({pinnedPools.length}/3)</span>
+                <button
+                  type="button"
+                  onClick={() => setPinnedPools([])}
+                  className="text-[10px] font-mono text-[var(--text-dim)] hover:text-[var(--accent-red)] cursor-pointer"
+                >
+                  CLEAR
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {pinnedPools.map((p) => {
+                  const r = analyzePoolRisk(p, 250);
+                  const sz = calculatePositionSize({
+                    accountUsd,
+                    riskPct,
+                    stopLossPct,
+                    maxPoolImpactPct,
+                    poolReserveUsd: p.reserveUsd,
+                  });
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => setSelectedPool(p)}
+                      className={`p-2 rounded border text-xs font-mono cursor-pointer transition ${
+                        selectedPool?.id === p.id
+                          ? "bg-[var(--bg-panel)] border-[var(--accent-green)]"
+                          : "bg-[var(--bg-panel)] border-[var(--border-main)] hover:border-[var(--border-strong)]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-[var(--text-primary)] truncate">{p.name}</span>
+                        <span className="text-[10px] font-semibold text-[var(--accent-green)]">
+                          {r.score}/100
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)] mt-1">
+                        <span>TVL {formatCompactUsd(p.reserveUsd)}</span>
+                        <span>SAFE ${Math.round(sz.recommendedUsd)}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Scanner Toolbar */}
           <div className="px-3 py-2.5 border-b border-[var(--border-main)] bg-[var(--bg-toolbar)] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1 bg-[var(--bg-well)] p-0.5 rounded border border-[var(--border-main)]">
               {[
@@ -817,28 +1049,30 @@ export default function App() {
             </div>
           )}
 
+          {/* High-Density Pool Table */}
           <div className="overflow-x-auto flex-1">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-dim)] bg-[var(--bg-toolbar)] border-b border-[var(--border-main)]">
-                  <th className="py-2 pl-3 pr-2">PAIR / VENUE</th>
+                  <th className="py-2 pl-3 pr-1 w-7">PIN</th>
+                  <th className="py-2 px-2">PAIR / VENUE</th>
                   <th className="py-2 px-2 text-right">PRICE</th>
                   <th className="py-2 px-2 text-right">24H</th>
                   <th className="py-2 px-2 text-right">LIQUIDITY</th>
                   <th className="py-2 px-2 text-right">24H VOL</th>
-                  <th className="py-2 pl-2 pr-3 text-right">RISK GRADE</th>
+                  <th className="py-2 pl-2 pr-3 text-right">RISK</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)] text-xs">
                 {loading ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center font-mono text-xs text-[var(--text-dim)]">
+                    <td colSpan={7} className="py-12 text-center font-mono text-xs text-[var(--text-dim)]">
                       STREAMING SOLANA ON-CHAIN POOLS VIA COINGECKO...
                     </td>
                   </tr>
                 ) : visiblePools.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center font-mono text-xs text-[var(--text-dim)]">
+                    <td colSpan={7} className="py-12 text-center font-mono text-xs text-[var(--text-dim)]">
                       NO MATCHING POOLS IN CURRENT FILTER.
                     </td>
                   </tr>
@@ -846,6 +1080,7 @@ export default function App() {
                   visiblePools.map((pool) => {
                     const risk = analyzePoolRisk(pool, 250);
                     const isSelected = selectedPool?.id === pool.id;
+                    const isPinned = pinnedPools.some((p) => p.id === pool.id);
                     const hasValidImg = pool.baseImage && !pool.baseImage.includes("missing.png");
 
                     const badgeBg =
@@ -873,8 +1108,20 @@ export default function App() {
                             : "hover:bg-[var(--bg-hover)]"
                         }`}
                       >
-                        <td className="py-2 pl-3 pr-2">
-                          <div className="flex items-center gap-2.5">
+                        <td className="py-2 pl-3 pr-1">
+                          <button
+                            type="button"
+                            onClick={(e) => togglePinPool(e, pool)}
+                            className={`p-1 rounded hover:bg-[var(--bg-chip)] cursor-pointer ${
+                              isPinned ? "text-[var(--accent-amber)]" : "text-[var(--text-dim)]"
+                            }`}
+                            title={isPinned ? "Unpin from watchlist" : "Pin to watchlist"}
+                          >
+                            <Star className={`w-3.5 h-3.5 ${isPinned ? "fill-current" : ""}`} />
+                          </button>
+                        </td>
+                        <td className="py-2 px-2">
+                          <div className="flex items-center gap-2">
                             {hasValidImg ? (
                               <img
                                 src={pool.baseImage}
@@ -932,9 +1179,9 @@ export default function App() {
           </div>
         </section>
 
-        {/* Right 5 Columns: Live Pair Chart + Execution Risk Audit + Position Sizer + Wallet Inspector */}
+        {/* Right 5 Columns: Diagnostics + AI Copilot + Position Sizer + Wallet Auditor */}
         <div className="lg:col-span-5 flex flex-col gap-3.5">
-          {/* Module 1: Selected Pool Live Chart & Liquidity Diagnostics */}
+          {/* Module 1: Pool Diagnostics + On-Chain Authorities + Live Chart + Execution Links */}
           <section className="bg-[var(--bg-panel)] border border-[var(--border-main)] rounded-md p-3.5">
             {selectedPool && selectedRisk ? (
               <>
@@ -943,7 +1190,7 @@ export default function App() {
                     <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-dim)]">
                       POOL DIAGNOSTICS // {selectedPool.dexName}
                     </div>
-                    <div className="flex items-center gap-2 mt-0.5">
+                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                       <h2 className="text-base font-mono font-bold text-[var(--text-primary)]">
                         {selectedPool.name}
                       </h2>
@@ -987,10 +1234,59 @@ export default function App() {
                   </span>
                 </div>
 
-                {/* Live Interactive OHLCV Price & Volume Chart */}
-                <div className="mt-2.5">
-                  <LivePoolChart pool={selectedPool} theme={theme} />
+                {/* Live On-Chain Solana RPC Mint & Freeze Authority Strip */}
+                <div className="flex flex-wrap items-center gap-1.5 my-2 text-[10px] font-mono">
+                  {mintLoading ? (
+                    <span className="text-[var(--text-dim)]">AUDITING ON-CHAIN MINT & FREEZE AUTHORITIES...</span>
+                  ) : mintSecurity ? (
+                    <>
+                      <span
+                        style={{
+                          backgroundColor: mintSecurity.mintRevoked ? "var(--tint-green)" : "var(--tint-red)",
+                        }}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-semibold ${
+                          mintSecurity.mintRevoked
+                            ? "border-[var(--accent-green)]/35 text-[var(--accent-green)]"
+                            : "border-[var(--accent-red)]/35 text-[var(--accent-red)]"
+                        }`}
+                      >
+                        {mintSecurity.mintRevoked ? (
+                          <ShieldCheck className="w-3 h-3" />
+                        ) : (
+                          <ShieldAlert className="w-3 h-3" />
+                        )}
+                        {mintSecurity.mintRevoked ? "MINT REVOKED" : "MINT ACTIVE"}
+                      </span>
+
+                      <span
+                        style={{
+                          backgroundColor: mintSecurity.freezeDisabled ? "var(--tint-green)" : "var(--tint-red)",
+                        }}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-semibold ${
+                          mintSecurity.freezeDisabled
+                            ? "border-[var(--accent-green)]/35 text-[var(--accent-green)]"
+                            : "border-[var(--accent-red)]/35 text-[var(--accent-red)]"
+                        }`}
+                      >
+                        {mintSecurity.freezeDisabled ? (
+                          <Lock className="w-3 h-3" />
+                        ) : (
+                          <Unlock className="w-3 h-3" />
+                        )}
+                        {mintSecurity.freezeDisabled ? "FREEZE DISABLED" : "FREEZE ACTIVE"}
+                      </span>
+
+                      <span className="px-2 py-0.5 rounded bg-[var(--bg-chip)] border border-[var(--border-main)] text-[var(--text-muted)]">
+                        {mintSecurity.program}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-[var(--text-dim)]">NATIVE SOL / BASE PAIR</span>
+                  )}
                 </div>
+
+                {/* Live Interactive OHLCV Price & Volume Chart */}
+                <LivePoolChart pool={selectedPool} theme={theme} />
 
                 <div className="grid grid-cols-3 gap-2 mb-2.5">
                   <div className="bg-[var(--bg-well)] border border-[var(--border-main)] rounded p-2">
@@ -1031,7 +1327,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="space-y-1">
+                <div className="space-y-1 mb-2.5">
                   {selectedRisk.flags.map((flag, i) => (
                     <div
                       key={i}
@@ -1060,6 +1356,45 @@ export default function App() {
                     </div>
                   ))}
                 </div>
+
+                {/* Direct Execution & Copy Pre-Trade Brief Action Bar */}
+                <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[var(--border-main)] text-[10px] font-mono">
+                  <button
+                    type="button"
+                    onClick={copyPreTradeBrief}
+                    className="flex items-center justify-center gap-1 py-1.5 px-2 rounded bg-[var(--bg-chip)] hover:bg-[var(--bg-chip-hover)] border border-[var(--border-strong)] text-[var(--text-primary)] font-semibold cursor-pointer"
+                  >
+                    {copiedBrief ? (
+                      <>
+                        <ClipboardCheck className="w-3 h-3 text-[var(--accent-green)]" />
+                        COPIED
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        COPY BRIEF
+                      </>
+                    )}
+                  </button>
+
+                  <a
+                    href={`https://jup.ag/swap/SOL-${selectedPool.baseAddress || ""}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center justify-center gap-1 py-1.5 px-2 rounded bg-[var(--accent-green)] text-[var(--accent-green-fg)] font-bold hover:opacity-90"
+                  >
+                    JUPITER <ExternalLink className="w-3 h-3" />
+                  </a>
+
+                  <a
+                    href={`https://raydium.io/swap/?inputMint=sol&outputMint=${selectedPool.baseAddress || ""}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center justify-center gap-1 py-1.5 px-2 rounded bg-[var(--bg-chip)] hover:bg-[var(--bg-chip-hover)] border border-[var(--border-strong)] text-[var(--text-primary)] font-semibold"
+                  >
+                    RAYDIUM <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
               </>
             ) : (
               <div className="text-xs font-mono text-[var(--text-dim)] py-6 text-center">
@@ -1068,7 +1403,70 @@ export default function App() {
             )}
           </section>
 
-          {/* Module 2: Liquidity-Capped Position Size Engine */}
+          {/* Module 2: Grounded SolGuard AI Risk Copilot */}
+          <section className="bg-[var(--bg-panel)] border border-[var(--border-main)] rounded-md p-3.5">
+            <div className="flex items-center justify-between pb-2 border-b border-[var(--border-main)]">
+              <div className="flex items-center gap-2">
+                <Bot className="w-3.5 h-3.5 text-[var(--accent-green)]" />
+                <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  SolGuard AI Risk Copilot
+                </h3>
+              </div>
+              <span className="text-[10px] font-mono text-[var(--text-dim)]">ZERO-HALLUCINATION</span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 my-2">
+              {[
+                { label: "AUDIT SELECTED", prompt: "Audit the selected pool for rug, authority, and exit liquidity risk." },
+                { label: "SAFEST SETUPS", prompt: "Rank the safest Solana pools in the current feed by liquidity and risk score." },
+                { label: "EXIT DEPTH CHECK", prompt: "Can I exit my recommended entry size cleanly without severe slippage?" },
+              ].map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  onClick={() => askAiCopilot(chip.prompt)}
+                  className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--bg-well)] hover:bg-[var(--bg-chip-hover)] border border-[var(--border-main)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  [{chip.label}]
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                askAiCopilot(aiQuery);
+              }}
+              className="flex gap-1.5"
+            >
+              <input
+                type="text"
+                value={aiQuery}
+                onChange={(e) => setAiQuery(e.target.value)}
+                placeholder="Ask AI agent about pool risk or entry..."
+                className="flex-1 bg-[var(--bg-well)] border border-[var(--border-main)] focus:border-[var(--accent-green)] focus:outline-none rounded px-2.5 py-1.5 text-xs font-mono text-[var(--text-primary)] placeholder-[var(--text-dim)]"
+              />
+              <button
+                type="submit"
+                disabled={aiLoading}
+                className="px-3 py-1.5 rounded bg-[var(--accent-green)] text-[var(--accent-green-fg)] text-xs font-mono font-bold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
+              >
+                <Send className="w-3 h-3" />
+                {aiLoading ? "..." : "ASK"}
+              </button>
+            </form>
+
+            {aiResponse && (
+              <div className="mt-2.5 p-2.5 rounded bg-[var(--bg-well)] border border-[var(--border-main)] text-[11px] font-mono whitespace-pre-line text-[var(--text-body)] leading-relaxed">
+                <div className="text-[9px] uppercase tracking-wider text-[var(--accent-green)] mb-1">
+                  ENGINE: {aiEngine}
+                </div>
+                {aiResponse}
+              </div>
+            )}
+          </section>
+
+          {/* Module 3: Liquidity-Capped Position Size Engine + Live Jupiter Quote */}
           <section className="bg-[var(--bg-panel)] border border-[var(--border-main)] rounded-md p-3.5">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--border-main)]">
               <div className="flex items-center gap-2">
@@ -1145,6 +1543,30 @@ export default function App() {
               theme={theme}
             />
 
+            {/* Live Jupiter Aggregated Route Quote Comparison */}
+            <div className="mt-2.5 p-2 rounded bg-[var(--bg-well)] border border-[var(--border-main)] text-[11px] font-mono">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
+                  <Route className="w-3 h-3 text-[var(--accent-blue)]" />
+                  JUPITER V1 AGGREGATED ROUTE
+                </span>
+                {jupLoading ? (
+                  <span className="text-[10px] text-[var(--text-dim)]">QUOTING...</span>
+                ) : jupQuote ? (
+                  <span className="font-bold text-[var(--accent-green)]">
+                    IMPACT: {jupQuote.priceImpactPct.toFixed(2)}% ({jupQuote.hops} HOP)
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-[var(--text-dim)]">SINGLE-POOL ESTIMATE</span>
+                )}
+              </div>
+              {jupQuote && (
+                <div className="text-[10px] text-[var(--text-dim)] mt-1 truncate">
+                  VENUES: {jupQuote.routeLabels.join(" -> ")}
+                </div>
+              )}
+            </div>
+
             <div className="mt-2.5 p-2.5 rounded bg-[var(--bg-well)] border border-[var(--border-main)] space-y-1.5 text-xs font-mono">
               <div className="flex justify-between text-[11px]">
                 <span className="text-[var(--text-dim)]">RISK BUDGET ({riskPct}% OF EQUITY)</span>
@@ -1174,14 +1596,14 @@ export default function App() {
                     ${positionCalc.recommendedUsd.toFixed(2)}
                   </div>
                   <div className="text-[10px] text-[var(--text-muted)]">
-                    EST SLIP: ~{positionCalc.expectedSlippagePct.toFixed(2)}%
+                    AMM SLIP: ~{positionCalc.expectedSlippagePct.toFixed(2)}%
                   </div>
                 </div>
               </div>
             </div>
           </section>
 
-          {/* Module 3: Solana Wallet Exposure Auditor */}
+          {/* Module 4: Solana Wallet Exposure Auditor */}
           <section ref={walletSectionRef} className="bg-[var(--bg-panel)] border border-[var(--border-main)] rounded-md p-3.5">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--border-main)]">
               <div className="flex items-center gap-2">
@@ -1210,10 +1632,11 @@ export default function App() {
               className="flex gap-1.5 mt-2.5"
             >
               <input
+                ref={walletInputRef}
                 type="text"
                 value={walletAddress}
                 onChange={(e) => setWalletAddress(e.target.value)}
-                ref={walletInputRef} placeholder="Paste Solana public key..."
+                placeholder="Paste Solana public key..."
                 className="flex-1 bg-[var(--bg-well)] border border-[var(--border-main)] focus:border-[var(--accent-purple)] focus:outline-none rounded px-2.5 py-1.5 text-xs font-mono text-[var(--text-primary)] placeholder-[var(--text-dim)]"
               />
               <button

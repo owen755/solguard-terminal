@@ -46,11 +46,44 @@ export function normalizePool(pool, included = []) {
   };
 }
 
-export function analyzePoolRisk(pool, proposedTradeUsd = 250) {
+export function analyzeMintSecurity(accountInfoResult) {
+  const value = accountInfoResult?.value;
+  if (!value) return null;
+
+  const owner = value.owner || "";
+  const isToken2022 = owner === "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+  const parsedInfo = value.data?.parsed?.info;
+  if (!parsedInfo) return null;
+
+  const mintAuthority = parsedInfo.mintAuthority || null;
+  const freezeAuthority = parsedInfo.freezeAuthority || null;
+
+  return {
+    program: isToken2022 ? "TOKEN-2022" : "SPL-TOKEN",
+    isToken2022,
+    decimals: Number(parsedInfo.decimals ?? 9),
+    mintAuthority,
+    freezeAuthority,
+    mintRevoked: !mintAuthority,
+    freezeDisabled: !freezeAuthority,
+  };
+}
+
+export function analyzePoolRisk(pool, proposedTradeUsd = 250, mintSecurity = null) {
   const flags = [];
   let score = 100;
 
-  // 1. Pool Reserve Depth
+  if (mintSecurity) {
+    if (!mintSecurity.mintRevoked) {
+      score -= 20;
+      flags.push({ level: "high", text: "Mint Authority ACTIVE: Creator can mint new supply" });
+    }
+    if (!mintSecurity.freezeDisabled) {
+      score -= 30;
+      flags.push({ level: "high", text: "Freeze Authority ACTIVE: Wallets can be blacklisted from selling" });
+    }
+  }
+
   if (pool.reserveUsd < 10000) {
     score -= 45;
     flags.push({ level: "high", text: "Critical illiquidity: Pool TVL under $10k" });
@@ -59,10 +92,9 @@ export function analyzePoolRisk(pool, proposedTradeUsd = 250) {
     flags.push({ level: "med", text: "Thin liquidity: Pool TVL under $50k" });
   } else if (pool.reserveUsd < 150000) {
     score -= 10;
-    flags.push({ level: "low", text: "Moderate pool depth ($50k–$150k)" });
+    flags.push({ level: "low", text: "Moderate pool depth ($50k-$150k)" });
   }
 
-  // 2. Estimated Constant-Product Price Impact (one-sided pool depth ˜ 50% of TVL)
   const effectiveSideLiquidity = Math.max(pool.reserveUsd * 0.5, 1);
   const estSlippagePct = (proposedTradeUsd / (effectiveSideLiquidity + proposedTradeUsd)) * 100;
 
@@ -74,21 +106,18 @@ export function analyzePoolRisk(pool, proposedTradeUsd = 250) {
     flags.push({ level: "med", text: `Elevated slippage (~${estSlippagePct.toFixed(2)}%) for $${proposedTradeUsd}` });
   }
 
-  // 3. Volume-to-Liquidity Turnover Ratio
   const volToLiq = pool.reserveUsd > 0 ? pool.volume24h / pool.reserveUsd : 0;
   if (volToLiq > 15) {
     score -= 10;
     flags.push({ level: "med", text: `Extreme turnover (${volToLiq.toFixed(1)}x Vol/TVL) — high volatility` });
   }
 
-  // 4. FDV to Liquidity Ratio (Rug / Unlock Overhang)
   const fdvToLiq = pool.reserveUsd > 0 && pool.fdvUsd > 0 ? pool.fdvUsd / pool.reserveUsd : 0;
   if (fdvToLiq > 100) {
     score -= 15;
     flags.push({ level: "high", text: `FDV/Liquidity imbalance (${Math.round(fdvToLiq)}x) — high dump risk` });
   }
 
-  // 5. 1H Order Flow Imbalance
   const totalTx1h = pool.buys1h + pool.sells1h;
   const buyRatio1h = totalTx1h > 0 ? (pool.buys1h / totalTx1h) * 100 : 50;
   if (totalTx1h >= 10 && buyRatio1h < 32) {
@@ -109,7 +138,7 @@ export function analyzePoolRisk(pool, proposedTradeUsd = 250) {
     volToLiq,
     fdvToLiq,
     buyRatio1h,
-    flags: flags.length ? flags : [{ level: "ok", text: "Healthy pool liquidity & balanced order flow" }],
+    flags: flags.length ? flags : [{ level: "ok", text: "Healthy pool liquidity, revoked authorities & balanced flow" }],
   };
 }
 
@@ -128,7 +157,6 @@ export function calculatePositionSize({
   const dollarAtRisk = safeAccount * (safeRisk / 100);
   const riskBasedPositionUsd = dollarAtRisk / (safeStop / 100);
 
-  // Max position so trade stays under maxPoolImpactPct of one-sided pool liquidity
   const oneSidedLiq = Math.max(0, (Number(poolReserveUsd) || 0) * 0.5);
   const liquidityCapUsd = oneSidedLiq * (safeImpact / 100);
 
@@ -147,6 +175,30 @@ export function calculatePositionSize({
     isLiquidityCapped,
     expectedSlippagePct,
   };
+}
+
+export function buildTradeBrief({ pool, risk, calc, mintSecurity, jupQuote, stopLossPct }) {
+  if (!pool || !risk || !calc) return "";
+  const stopPrice = pool.priceUsd * (1 - Number(stopLossPct || 10) / 100);
+  const authLine = mintSecurity
+    ? `Mint: ${mintSecurity.mintRevoked ? "REVOKED" : "ACTIVE"} | Freeze: ${mintSecurity.freezeDisabled ? "DISABLED" : "ACTIVE"} (${mintSecurity.program})`
+    : "Authority: Unverified";
+  const jupLine = jupQuote
+    ? `Jupiter Aggregated Impact: ${jupQuote.priceImpactPct.toFixed(2)}% via ${jupQuote.routeLabels.join(" -> ")}`
+    : `AMM Est. Slippage: ~${calc.expectedSlippagePct.toFixed(2)}%`;
+
+  return [
+    `=== SOLGUARD PRE-TRADE EXECUTION BRIEF ===`,
+    `Pair: ${pool.name} (${pool.dexName})`,
+    `Mint: ${pool.baseAddress || pool.address}`,
+    `Risk Grade: ${risk.score}/100 (${risk.tier.label})`,
+    `Liquidity TVL: ${formatCompactUsd(pool.reserveUsd)} | 24h Vol: ${formatCompactUsd(pool.volume24h)}`,
+    authLine,
+    `Entry Price: ${formatCompactUsd(pool.priceUsd)} | Stop-Loss (-${stopLossPct}%): ${formatCompactUsd(stopPrice)}`,
+    `Recommended Position Size: $${calc.recommendedUsd.toFixed(2)} (Max Risk: $${calc.dollarAtRisk.toFixed(2)})`,
+    jupLine,
+    `Jupiter Swap: https://jup.ag/swap/SOL-${pool.baseAddress || ""}`,
+  ].join("\n");
 }
 
 export function formatCompactUsd(num) {
